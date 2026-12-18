@@ -21,9 +21,18 @@ All the environment variable usable to deploy Nextcloud in Docker are listed [he
 
 In our case, the default ones are located in the yaml files (`redis.yml, mariadb.yml, nextcloud.yml`), and a few ones in the `nextcloud.env` file.
 
+## Choose the versions
+
+The Nextcloud and notify_push versions are set in [versions.env](../versions.env):
+
+- `NC_VERSION`: the `nextcloud` image tag used by the `nextcloud` and `cron` services (default `35`). Pin a major version (`34`, `35`) rather than `latest`/`stable`, which move to the next major on their own.
+- `NOTIFY_PUSH_VERSION`: the notify_push binary built into the `notify_push` image. It must have the same major.minor as the notify_push app installed in Nextcloud, otherwise `occ notify_push:self-test` fails.
+
+Every `docker compose` command below passes this file with `--env-file apps/nextcloud/versions.env`.
+
 ## Build the notify_push docker image
 
-This has to be done once for all:
+This has to be done once, and again whenever `NOTIFY_PUSH_VERSION` changes:
 
 ```sh
 bash apps/nextcloud/notify_push/build.sh
@@ -34,7 +43,7 @@ bash apps/nextcloud/notify_push/build.sh
 If you successfully set the NEXTCLOUD_TRUSTED_DOMAINS in the `nextcloud.env` file, we can now launch a first `test` Nextcloud instance with the following command:
 
 ```sh
-docker compose -p test -f apps/nextcloud/standard/mariadb.yml -f apps/nextcloud/standard/nextcloud.yml -f apps/nextcloud/standard/redis.yml up -d
+docker compose --env-file apps/nextcloud/versions.env -p test -f apps/nextcloud/standard/mariadb.yml -f apps/nextcloud/standard/nextcloud.yml -f apps/nextcloud/standard/redis.yml up -d
 ```
 
 Check that your containers are running with: `docker ps | grep test`.
@@ -47,7 +56,7 @@ Check the Nextcloud installation went well with: `docker logs test-nextcloud-1`.
 
 To stop this `test` Nextcloud instance, run the following:
 ```sh
-docker compose -p test -f apps/nextcloud/standard/mariadb.yml -f apps/nextcloud/standard/nextcloud.yml -f apps/nextcloud/standard/redis.yml down
+docker compose --env-file apps/nextcloud/versions.env -p test -f apps/nextcloud/standard/mariadb.yml -f apps/nextcloud/standard/nextcloud.yml -f apps/nextcloud/standard/redis.yml down
 ```
 
 If you want to restart a stopped docker compose project, simply run again the first command (`docker compose [...] up -d`).
@@ -96,6 +105,20 @@ You can access your Nextcloud instance using the `admin:admin` credentials, as d
 # Launching several Nextcloud instance in parallel
 
 Simply run the `docker compose -p projectName [...] up -d` command as many times as you want, each time with changing the `projectName`.
+
+# Upgrade an existing instance to a newer Nextcloud
+
+A new instance can start directly on any supported version. An existing instance can only move up **one major version at a time** (for example 33 → 34 → 35): the image refuses to start if you skip one.
+
+For each step:
+
+1. Set `NC_VERSION` in [versions.env](../versions.env) to the next major version.
+2. Run the same `docker compose [...] up -d` command again. The image upgrades the instance and runs the `post-upgrade` hook.
+3. Run cron two or three times so background migrations finish before the next step:
+   ```sh
+   docker exec -u 33 test-cron-1 php -f /var/www/html/cron.php
+   ```
+4. If the notify_push app was updated to a new major.minor, set `NOTIFY_PUSH_VERSION` to match, rebuild the image with `build.sh`, and run `docker compose [...] up -d` again.
 
 # Modify the default frequency of cronjobs
 
