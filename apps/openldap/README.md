@@ -44,27 +44,27 @@ Once your LDAP is setup, you can use the following command to preconfigure your 
 
 ```sh
 instancename=test
-docker exec -it -u 33 $instancename-nextcloud-1 php occ -vvv app:enable user_ldap
-docker exec -it -u 33 $instancename-nextcloud-1 php occ -vvv ldap:create-empty-config
-docker exec -it -u 33 $instancename-nextcloud-1 php occ -vvv ldap:set-config s01 ldap_host 'ldap://ldap'
-docker exec -it -u 33 $instancename-nextcloud-1 php occ -vvv ldap:set-config s01 ldap_port '1389'
-# docker exec -it -u 33 $instancename-nextcloud-1 php occ ldap:set-config s01 ldap_dn 'cn=ldapconector,ou=users,dc=nextcloud,dc=com'
-# docker exec -it -u 33 $instancename-nextcloud-1 php occ ldap:set-config s01 ldap_agent_password 'ldapconector'
-docker exec -it -u 33 $instancename-nextcloud-1 php occ -vvv ldap:set-config s01 ldap_base 'dc=local,dc=org'
+docker exec -it -u 33 $instancename-nextcloud php occ -vvv app:enable user_ldap
+docker exec -it -u 33 $instancename-nextcloud php occ -vvv ldap:create-empty-config
+docker exec -it -u 33 $instancename-nextcloud php occ -vvv ldap:set-config s01 ldap_host 'ldap://ldap'
+docker exec -it -u 33 $instancename-nextcloud php occ -vvv ldap:set-config s01 ldap_port '1389'
+# docker exec -it -u 33 $instancename-nextcloud php occ ldap:set-config s01 ldap_dn 'cn=ldapconector,ou=users,dc=nextcloud,dc=com'
+# docker exec -it -u 33 $instancename-nextcloud php occ ldap:set-config s01 ldap_agent_password 'ldapconector'
+docker exec -it -u 33 $instancename-nextcloud php occ -vvv ldap:set-config s01 ldap_base 'dc=local,dc=org'
 # filters the users of nextcloud LDAP group membership
-docker exec -it -u 33 $instancename-nextcloud-1 php occ -vvv ldap:set-config s01 ldapUserFilter '(&(|(objectclass=inetOrgPerson))(|(memberof=cn=nextcloud,ou=groups,dc=local,dc=org)))'
+docker exec -it -u 33 $instancename-nextcloud php occ -vvv ldap:set-config s01 ldapUserFilter '(&(|(objectclass=inetOrgPerson))(|(memberof=cn=nextcloud,ou=groups,dc=local,dc=org)))'
 # allow the users to login using their uid and mail
-docker exec -it -u 33 $instancename-nextcloud-1 php occ -vvv ldap:set-config s01 ldapLoginFilter '(&(&(|(objectclass=inetOrgPerson))(|(memberof=cn=nextcloud,ou=groups,dc=local,dc=org)))(|(uid=%uid)(|(mailPrimaryAddress=%uid)(mail=%uid))(|(uid=%uid))))'
+docker exec -it -u 33 $instancename-nextcloud php occ -vvv ldap:set-config s01 ldapLoginFilter '(&(&(|(objectclass=inetOrgPerson))(|(memberof=cn=nextcloud,ou=groups,dc=local,dc=org)))(|(uid=%uid)(|(mailPrimaryAddress=%uid)(mail=%uid))(|(uid=%uid))))'
 # list all the groupsOfNames from the LDAP
-docker exec -it -u 33 $instancename-nextcloud-1 php occ -vvv ldap:set-config s01 ldapGroupFilter '(&(|(objectclass=groupOfNames)))'
-docker exec -it -u 33 $instancename-nextcloud-1 php occ -vvv ldap:set-config s01 ldapGroupDisplayName 'cn'
-docker exec -it -u 33 $instancename-nextcloud-1 php occ -vvv ldap:set-config s01 ldapUserDisplayName 'uid'
-docker exec -it -u 33 $instancename-nextcloud-1 php occ -vvv ldap:set-config s01 ldapEmailAttribute 'mail'
+docker exec -it -u 33 $instancename-nextcloud php occ -vvv ldap:set-config s01 ldapGroupFilter '(&(|(objectclass=groupOfNames)))'
+docker exec -it -u 33 $instancename-nextcloud php occ -vvv ldap:set-config s01 ldapGroupDisplayName 'cn'
+docker exec -it -u 33 $instancename-nextcloud php occ -vvv ldap:set-config s01 ldapUserDisplayName 'uid'
+docker exec -it -u 33 $instancename-nextcloud php occ -vvv ldap:set-config s01 ldapEmailAttribute 'mail'
 # enable the following if you want to disable Nextcloud username mapping on LDAP uuid which is a non-sense character string. However, if you happen to disconnect and reconnect your ldap, that might mess with usernames :)
-# docker exec -it -u 33 $instancename-nextcloud-1 php occ ldap:set-config s01 ldapExpertUsernameAttr 'uid'
-docker exec -it -u 33 $instancename-nextcloud-1 php occ -vvv ldap:test-config s01
-docker exec -it -u 33 $instancename-nextcloud-1 php occ -vvv ldap:set-config s01 ldapConfigurationActive '1'
-docker exec -it -u 33 $instancename-nextcloud-1 php occ -vvv ldap:check-group --update nextcloud
+# docker exec -it -u 33 $instancename-nextcloud php occ ldap:set-config s01 ldapExpertUsernameAttr 'uid'
+docker exec -it -u 33 $instancename-nextcloud php occ -vvv ldap:test-config s01
+docker exec -it -u 33 $instancename-nextcloud php occ -vvv ldap:set-config s01 ldapConfigurationActive '1'
+docker exec -it -u 33 $instancename-nextcloud php occ -vvv ldap:check-group --update nextcloud
 ```
 
 

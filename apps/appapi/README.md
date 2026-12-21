@@ -72,20 +72,20 @@ Add the following to your `nextcloud.conf` reverse proxy configuration file:
     }
 ```
 
-and update in the same file the variable declaration that depends on hostname. Below I added the `set $appapi http://appapi-harp:8780;` line.
+and, in the same file, declare the `$appapi` variable next to `$nextcloud` and `$push`:
 
 ```conf
-    if ($host = nc1.local.mlh.ovh) {
-        set $nextcloud http://nc1-nextcloud-1;
-        set $push http://nc1-push-1:7867;
-        set $appapi http://appapi-harp:8780;
-    }
+    set $nextcloud http://$instance-nextcloud;
+    set $push      http://$instance-push:7867;
+    set $appapi    http://appapi-harp:8780;
 ```
 
-And restart the reverse proxy:
+`nextcloud.conf` serves every instance through one hostname pattern, so this adds `/exapps/` to all instances at once.
+
+Then test and reload the reverse proxy:
 
 ```sh
-docker restart reverseproxy
+docker exec reverseproxy nginx -t && docker exec reverseproxy nginx -s reload
 ```
 
 Then, go to `Nextcloud admin interface > AppAPI > Register daemon` and fill the fields as follow:

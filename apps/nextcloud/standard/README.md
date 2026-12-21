@@ -1,112 +1,155 @@
 # Launch a Nextcloud instance
 
-For this, we will use `docker compose`. `docker compose` is a tool that allows to launch at once several containers, unlike the docker run command we used previously for the reverse proxy.
+A "standard" Nextcloud instance is a small set of containers started together with `docker compose`. You can run as many instances side by side as you like: each one gets its own name, its own containers, its own data, and its own address.
 
-Docker compose does an interesting thing when launching a set of services: it prefixes all the services with a project label, so it is easy to know which containers are siblings. If not specified, a random name is applied, but we will prpfit from that feature to name our different test instances: nc1, nc2, nc3, test, tutorial, sse, etc. For this tutorial, we will use the `test` project name.
+**The instance name is the only thing you choose.** It is the project name given to `docker compose -p <instance>`, and everything else follows from it:
 
+| | For an instance named `nc1` |
+|---|---|
+| Address | `https://nc1.<yourdomain>` |
+| Containers | `nc1-nextcloud`, `nc1-cron`, `nc1-push`, `nc1-db`, `nc1-cache` |
+| Volumes (data) | `nc1_nextcloud`, `nc1_db` |
+| Instance name shown in Nextcloud | `nc1` |
 
-## Yaml files
-Each sercice that should be launched is decribed in a yaml file, where one can specify the networks, volumes, docker images that services base on, environment variables, etc.
+The reverse proxy routes `https://<instance>.<yourdomain>` to the `<instance>-nextcloud` container with a single hostname pattern, so a new instance needs no proxy change. See [the reverse proxy README](../../reverseproxy/README.md#how-requests-are-routed).
 
-In our case, for a standard nextcloud, we have three yaml files:
-- mariadb.yml
-- redis.yml
-- nextcloud.yml
+An instance name must start with a letter and use only lowercase letters, digits and dashes, because it is also a hostname.
 
-## Environment variables
+# What an instance is made of
 
-In the [nextcloud.env](../nextcloud.env.example) file, replace `<yourdomain>` by your actual domain in the NEXTCLOUD_TRUSTED_DOMAINS environment variable. **Rename the file into `nextcloud.env`**.
+## Compose files
 
-All the environment variable usable to deploy Nextcloud in Docker are listed [here](https://github.com/nextcloud/docker#auto-configuration-via-environment-variables).
+| File | Services |
+|---|---|
+| `nextcloud.yml` | `nextcloud` (web server, Apache + PHP), `cron` (background jobs), `push` (notify_push) |
+| `mariadb.yml` | `db` (MariaDB) |
+| `redis.yml` | `cache` (Redis) |
 
-In our case, the default ones are located in the yaml files (`redis.yml, mariadb.yml, nextcloud.yml`), and a few ones in the `nextcloud.env` file.
+All three files are passed together to every `docker compose` command.
+
+## Container names
+
+By default, Docker Compose names containers `<project>-<service>-<number>`, such as `nc1-nextcloud-1`. The number is the replica index: Compose can run several copies of one service (`docker compose up --scale nextcloud=3` would create `-1`, `-2` and `-3`).
+
+The compose files here set `container_name: ${COMPOSE_PROJECT_NAME}-<service>` instead, which gives `nc1-nextcloud` with no number. `COMPOSE_PROJECT_NAME` is filled in by Compose with the `-p` value. The trade-off is that these services can't be scaled to several copies, which a test instance doesn't need.
+
+## Networks
+
+| Network | Used by | Purpose |
+|---|---|---|
+| `apps` (shared) | `nextcloud`, `cron` | reached by the reverse proxy and other services (Collabora, Keycloak, ...) |
+| `push` (shared) | `push` | reached by the reverse proxy for `/push/` |
+| `databases` (shared) | `db` | reached by Adminer |
+| `<instance>_local` | all five | private to the instance; services find each other by service name (`db`, `cache`, `nextcloud`) |
+
+## Configuration
+
+Settings come from four places:
+
+- **The compose files**: admin account (`admin`/`admin`), database credentials, Redis host, trusted proxies, and `INSTANCE_NAME` (the project name).
+- **[versions.env](../versions.env)**: image versions, see [Choose the versions](#choose-the-versions).
+- **`nextcloud.env`**: your domain and mail settings, see below.
+- **The [post-installation hook](./hooks/post-installation/script.sh)**: runs once, when the instance is first installed. It disables a few apps, enables notify_push, creates test users (alice, bob, charlie, david, eve, with their name as password), and applies the per-instance settings.
+
+The per-instance settings used to be a manual step. The hook now sets them from `INSTANCE_NAME` and `NC_DOMAIN`:
+
+- instance name (theming): `<instance>`
+- `overwrite.cli.url`: `https://<instance>.<yourdomain>`
+- notify_push endpoint: `https://<instance>.<yourdomain>/push`
+
+All the environment variables of the Nextcloud image are listed [here](https://github.com/nextcloud/docker#auto-configuration-via-environment-variables), and the hook folders [here](https://github.com/nextcloud/docker#auto-configuration-via-hook-folders).
+
+# One-time preparation
+
+Run every command from the root of the `nextcloud-docker-test-env` folder. The reverse proxy must already be running, see [its README](../../reverseproxy/README.md).
+
+## Create `nextcloud.env`
+
+```sh
+cp apps/nextcloud/nextcloud.env.example apps/nextcloud/nextcloud.env
+```
+
+Replace `<yourdomain>` in two places:
+
+- `NC_DOMAIN=<yourdomain>`: the domain the instances live under. An instance named `nc1` answers at `https://nc1.<yourdomain>`.
+- `NEXTCLOUD_TRUSTED_DOMAINS=nextcloud *.<yourdomain>`: keep `nextcloud` in the list, because notify_push reaches Nextcloud by that internal name.
+
+`nextcloud.env` can hold real mail passwords, so it is listed in `.gitignore`.
 
 ## Choose the versions
 
 The Nextcloud and notify_push versions are set in [versions.env](../versions.env):
 
-- `NC_VERSION`: the `nextcloud` image tag used by the `nextcloud` and `cron` services (default `35`). Pin a major version (`34`, `35`) rather than `latest`/`stable`, which move to the next major on their own.
+- `NC_VERSION`: the `nextcloud` image tag for the `nextcloud` and `cron` services (default `35`). Pin a major version (`34`, `35`) rather than `latest`/`stable`, which move to the next major on their own.
 - `NOTIFY_PUSH_VERSION`: the notify_push binary built into the `notify_push` image. It must have the same major.minor as the notify_push app installed in Nextcloud, otherwise `occ notify_push:self-test` fails.
 
 Every `docker compose` command below passes this file with `--env-file apps/nextcloud/versions.env`.
 
-## Build the notify_push docker image
+## Build the notify_push image
 
-This has to be done once, and again whenever `NOTIFY_PUSH_VERSION` changes:
+Once, and again whenever `NOTIFY_PUSH_VERSION` changes:
 
 ```sh
 bash apps/nextcloud/notify_push/build.sh
 ```
 
-## Launch the first instance
-
-If you successfully set the NEXTCLOUD_TRUSTED_DOMAINS in the `nextcloud.env` file, we can now launch a first `test` Nextcloud instance with the following command:
+# Launch an instance
 
 ```sh
-docker compose --env-file apps/nextcloud/versions.env -p test -f apps/nextcloud/standard/mariadb.yml -f apps/nextcloud/standard/nextcloud.yml -f apps/nextcloud/standard/redis.yml up -d
+docker compose --env-file apps/nextcloud/versions.env -p nc1 \
+    -f apps/nextcloud/standard/mariadb.yml \
+    -f apps/nextcloud/standard/nextcloud.yml \
+    -f apps/nextcloud/standard/redis.yml \
+    up -d
 ```
 
-Check that your containers are running with: `docker ps | grep test`.
+The first start installs Nextcloud and runs the post-installation hook, which takes a minute or two. Follow it with:
 
-Check the Nextcloud installation went well with: `docker logs test-nextcloud-1`. You might have to wait for a minute or so to let the installation finish completely. You should see something similar to:
+```sh
+docker logs -f nc1-nextcloud
+```
+
+It is ready when you see:
 
 ```log
-[Sun Feb 23 18:46:24.771747 2025] [core:notice] [pid 1:tid 1] AH00094: Command line: 'apache2 -D FOREGROUND'
+[core:notice] [pid 1:tid 1] AH00094: Command line: 'apache2 -D FOREGROUND'
 ```
 
-To stop this `test` Nextcloud instance, run the following:
-```sh
-docker compose --env-file apps/nextcloud/versions.env -p test -f apps/nextcloud/standard/mariadb.yml -f apps/nextcloud/standard/nextcloud.yml -f apps/nextcloud/standard/redis.yml down
-```
+Then open `https://nc1.<yourdomain>` and log in with `admin`/`admin`. There is nothing else to set up: the proxy already routes the new name, and the hook has set the instance name, URL and notify_push.
 
-If you want to restart a stopped docker compose project, simply run again the first command (`docker compose [...] up -d`).
-
-When launching a Nextcloud instance with docker compose, two volumes are created:
-- `test_nextcloud`
-- `test_db`
-
-If you want to completely remove a Nextcloud instance (for a fresh restart for example), after the `docker compose [...] down` command, run:
+## Check it
 
 ```sh
-docker volume rm test_nextcloud test_db
+docker ps --filter name=nc1-
 ```
-
-# Tweaks
-
-There are a few tweaks here and there so that a Nextcloud instance is nearly completely ready after its launch:
-- using the environments variables in the `yaml` files and in the `nextcloud.env`, plenty of parameters are already set (admin user and password, db user and password, db host, etc...)
-- Nextcloud docker image can triggers scripts (see [here](https://github.com/nextcloud/docker#auto-configuration-via-hook-folders)). In our case, there is one script that apply post-installation commands, see the file [here](./hooks/post-installation/script.sh).
-
-# Still a few commands to finish the installation
-
-Despite all the previous auto-configuration stuff and post-installation scripts, there is a last command that must be run in order to setup a few important things that depend on the "name" of the instance. For our `test` instance, we would run the following:
 
 ```sh
-for instancename in test
-do
-    echo $instancename-nextcloud-1
-
-    # change instance name
-    docker exec -u 33 $instancename-nextcloud-1 php occ config:app:set theming name --value="$instancename"
-    docker exec -u 33 $instancename-nextcloud-1 php occ config:system:set overwrite.cli.url --value="https://$instancename.<yourdomain>"
-
-    # install notify_push
-    docker exec -u 33 $instancename-nextcloud-1 php occ app:enable notify_push
-    docker exec -u 33 $instancename-nextcloud-1 php occ notify_push:reset
-    sleep 1
-    docker exec -u 33 $instancename-nextcloud-1 php occ notify_push:setup https://$instancename.<yourdomain>/push
-done
+docker exec -u 33 nc1-nextcloud php occ notify_push:self-test
 ```
 
-# Access your Nextcloud instance
+All self-test lines should start with `✓`.
 
-You can access your Nextcloud instance using the `admin:admin` credentials, as defined [here](nextcloud.yml#L48)
+## Several instances
 
-# Launching several Nextcloud instance in parallel
+Run the same command with another name: `-p nc2`, `-p test`, `-p demo`, and so on. Each instance is reachable at its own address right away.
 
-Simply run the `docker compose -p projectName [...] up -d` command as many times as you want, each time with changing the `projectName`.
+# Stop, restart, remove
 
-# Upgrade an existing instance to a newer Nextcloud
+Stop an instance (containers removed, data kept):
+
+```sh
+docker compose --env-file apps/nextcloud/versions.env -p nc1 -f apps/nextcloud/standard/mariadb.yml -f apps/nextcloud/standard/nextcloud.yml -f apps/nextcloud/standard/redis.yml down
+```
+
+Start it again with the same `up -d` command. While it is stopped, `https://nc1.<yourdomain>` shows the "page not found" page.
+
+Remove it completely, for a fresh start, after `down`:
+
+```sh
+docker volume rm nc1_nextcloud nc1_db
+```
+
+# Upgrade an instance to a newer Nextcloud
 
 A new instance can start directly on any supported version. An existing instance can only move up **one major version at a time** (for example 33 → 34 → 35): the image refuses to start if you skip one.
 
@@ -116,13 +159,22 @@ For each step:
 2. Run the same `docker compose [...] up -d` command again. The image upgrades the instance and runs the `post-upgrade` hook.
 3. Run cron two or three times so background migrations finish before the next step:
    ```sh
-   docker exec -u 33 test-cron-1 php -f /var/www/html/cron.php
+   docker exec -u 33 nc1-cron php -f /var/www/html/cron.php
    ```
 4. If the notify_push app was updated to a new major.minor, set `NOTIFY_PUSH_VERSION` to match, rebuild the image with `build.sh`, and run `docker compose [...] up -d` again.
 
-# Modify the default frequency of cronjobs
+# Instances created before the naming change
 
-In case you need to modify the cronjob interval, with the following command you would change the frequency to every minute, instead of 5 minutes:
+Instances started with older versions of these files have containers named `<instance>-nextcloud-1`, `<instance>-push-1`, and so on. Running the `up -d` command again recreates them with the new names. The data is kept, since it lives in the volumes.
+
+The per-instance settings were applied by hand on those instances, and the hook only runs on a first install, so nothing else needs to change.
+
+# Change the cron frequency
+
+Background jobs run every 5 minutes. To run them every minute instead:
+
 ```sh
-docker exec -it nc1-cron-1 bash -c "echo '*/5 * * * * php -f /var/www/html/cron.php' > /var/spool/cron/crontabs/www-data"
+docker exec nc1-cron sh -c "echo '* * * * * php -f /var/www/html/cron.php' > /var/spool/cron/crontabs/www-data"
 ```
+
+The change lasts until the `cron` container is recreated.
