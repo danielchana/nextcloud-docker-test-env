@@ -44,6 +44,7 @@ php occ db:add-missing-indices
 for username in alice bob charlie david eve #francis georgina helene iori jeanne karola laura maxence nicole oriane pauline quentin romane sandra tomaso ulia victor william xavier yaya zeno
 do 
     export OC_PASS=$username
-    displayName="$(echo "${username^}" | awk '{print $0 " " substr($0, 1, 1)}')"
+    # POSIX sh (the hook runs under sh, where ${var^} is a "Bad substitution"): "alice" -> "Alice A"
+    displayName="$(echo "$username" | awk '{i=toupper(substr($0, 1, 1)); print i substr($0, 2) " " i}')"
     php occ user:add --password-from-env --display-name="$displayName" $username
 done
