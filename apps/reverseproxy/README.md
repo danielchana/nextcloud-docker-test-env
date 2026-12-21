@@ -31,12 +31,14 @@ server_name ~^(?<instance>[a-z][a-z0-9-]*)\.;
 
 set $nextcloud http://$instance-nextcloud;
 set $push      http://$instance-push:7867;
+set $appapi    http://$instance-harp:8780;
 ```
 
 | Request | Forwarded to |
 |---|---|
 | `https://nc1.<yourdomain>/...` | container `nc1-nextcloud`, port 80 |
 | `https://nc1.<yourdomain>/push/...` | container `nc1-push`, port 7867 (notify_push) |
+| `https://nc1.<yourdomain>/exapps/...` | container `nc1-harp`, port 8780 (AppAPI HaRP, optional, see [AppAPI](../appapi/README.md#harp)) |
 | `https://nc2.<yourdomain>/...` | container `nc2-nextcloud` |
 
 The instance name is the project name given to `docker compose -p <instance>`, which the compose files use to name the containers (see [the Nextcloud README](../nextcloud/standard/README.md)). So starting a new instance needs **no proxy change**: `docker compose -p nc3 ... up -d`, then open `https://nc3.<yourdomain>`.
@@ -49,7 +51,9 @@ This works because:
 
 An instance name must start with a letter and use only lowercase letters, digits and dashes, because it is also a hostname.
 
-To reach an instance, its containers must share a network with the proxy: `<instance>-nextcloud` on `apps` and `<instance>-push` on `push`. The standard compose files already do this.
+To reach an instance, its containers must share a network with the proxy: `<instance>-nextcloud` on `apps` and `<instance>-push` on `push`. The standard compose files already do this. An optional `<instance>-harp` goes on `apps`.
+
+The ports in these addresses (`7867`, `8780`) are ports **inside** each container, not on the host. Every container has its own address, so `nc1-push` and `nc2-push` can both listen on 7867 without conflict. None of these containers publishes a port on the host.
 
 # Set up the reverse proxy
 
@@ -151,4 +155,4 @@ Then test and reload as above. Because the name is exact, it takes priority over
 
 ## Add a setting to every Nextcloud instance
 
-Settings added to the `server` block of `conf/nextcloud.conf` apply to all instances at once. For example, the AppAPI HaRP setup adds `set $appapi http://appapi-harp:8780;` next to `$nextcloud` and `$push`.
+Settings added to the `server` block of `conf/nextcloud.conf` apply to all instances at once. To route a path to a per-instance container, build its name from `$instance`, the way `$appapi` points `/exapps/` to `<instance>-harp`.
