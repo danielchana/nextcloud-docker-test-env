@@ -77,7 +77,7 @@ docker restart reverseproxy
 
 Navigate to https://adminer.yourdomain.com, you should be able to access adminer. The fields should be completed as follow:
 
-- Server: pattern `projectName-db-1`
+- Server: pattern `projectName-db` (for example `nc1-db`; instances created before the naming change use `projectName-db-1`)
 - Username: `nextcloud`
 - Password: `nextcloud`
 - Database: `nextcloud`

@@ -106,21 +106,21 @@ So you don't have to sudo all the time. Follow the instructions [there](https://
 
 Follow the network documentation [there](./doc/Network%20setup.md)
 
-### Tweak your `/etc/hosts` file
+### Make `*.<yourdomain>` point to the reverse proxy
 
-To your `/etc/hosts` file, add the following line:
+Every service, and every Nextcloud instance, is reached at `<name>.<yourdomain>`, and all those names must resolve to the reverse proxy at `172.19.0.1`. Two options:
 
-```
-172.19.0.1 test.<yourdomain> nc1.<yourdomain> nc2.<yourdomain>
-```
-
-### Or configure dnsmasq plugin
-
-Follow documentation [here](./doc/DNS.md).
+- **Recommended: a local wildcard with the dnsmasq plugin.** Every name under `<yourdomain>` resolves to the proxy, including instances you create later. Follow the documentation [here](./doc/DNS.md).
+- **Quick alternative: `/etc/hosts`.** It has no wildcards, so you must add each name, and come back for each new instance:
+  ```
+  172.19.0.1 nc1.<yourdomain> nc2.<yourdomain> office.<yourdomain>
+  ```
 
 ### Configure an NGINX reverse proxy for SSL termination
 
 SSL is beautiful to secure client-server communications, but is sometimes a pain to handle for the beginner. For that, we will use nginx, and customize a bit the default docker image. See everything [here](./apps/reverseproxy/README.md).
+
+Nextcloud instances need no proxy configuration of their own: one hostname pattern sends `https://<instance>.<yourdomain>` to the containers of the instance started with `docker compose -p <instance>`. Other services get a config file with their exact hostname.
 
 ## Launch your first nextcloud instance
 
@@ -128,7 +128,13 @@ For this, we will use docker compose. Docker compose is a tool that allows to la
 
 Each sercice necessary for Nextcloud to work is decribed in a yaml file, where networks, volumes, docker images that services base on, environment variables, etc. are defined.
 
-To follow the tutorial to spin up a first test Nextcloud instance, go [there](./apps/nextcloud/standard/README.md)
+To follow the tutorial to spin up a first test Nextcloud instance, go [there](./apps/nextcloud/standard/README.md). In short, once the one-time preparation is done, a new instance is one command away:
+
+```sh
+docker compose --env-file apps/nextcloud/versions.env -p nc1 -f apps/nextcloud/standard/mariadb.yml -f apps/nextcloud/standard/nextcloud.yml -f apps/nextcloud/standard/redis.yml up -d
+```
+
+and is then ready at `https://nc1.<yourdomain>`, fully configured (cron, notify_push, test users).
 
 ## Additional satellites
 

@@ -160,10 +160,10 @@ Replace `.YOURDOMAIN` accordingly and execute the following. You can add other i
 ```sh
 for instancename in test
 do
-    echo $instancename-nextcloud-1
-    docker exec -u 33 $instancename-nextcloud-1 php occ app:install richdocuments
-    docker exec -u 33 $instancename-nextcloud-1 php occ config:app:set richdocuments wopi_url --value='https://office.YOURDOMAIN'
-    docker exec -u 33 $instancename-nextcloud-1 php occ richdocuments:activate-config
+    echo $instancename-nextcloud
+    docker exec -u 33 $instancename-nextcloud php occ app:install richdocuments
+    docker exec -u 33 $instancename-nextcloud php occ config:app:set richdocuments wopi_url --value='https://office.YOURDOMAIN'
+    docker exec -u 33 $instancename-nextcloud php occ richdocuments:activate-config
 done
 ```
 

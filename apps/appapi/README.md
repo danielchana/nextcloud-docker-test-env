@@ -43,60 +43,81 @@ Then, you can install the Flow app. I always struggle a bit to find it in the ap
 
 **Note:** HaRP is the replacement for the previous Docker Socket Proxy. It is the recommended component to deploy ExApps from Nextcloud 32 onward.
 
-Start the HaRP with the following command. Tune the few parameters according to your setup (URL, password, docker network...)
+Each Nextcloud instance that needs ExApps gets **its own HaRP container, named `<instance>-harp`**, like its other containers (`<instance>-nextcloud`, `<instance>-push`). The reverse proxy already routes `https://<instance>.<yourdomain>/exapps/` to `<instance>-harp` (see `conf/nextcloud.conf`), so nothing changes in the proxy. Instances without a HaRP show the "page not found" page on `/exapps/`.
+
+**Limitation: one instance per ExApp.** All HaRPs share the same Docker engine, and HaRP names ExApp containers `nc_app_<appid>`, with no instance prefix. If two instances deploy the same ExApp, the second deployment **replaces** the first one's container, and the first instance's ExApp stops working. This was tested with AppAPI's `test-deploy` ExApp on nc1 and nc2. Different ExApps on different instances are fine. This is the same container-name problem described for the Docker Socket Proxy above.
+
+### Start HaRP for an instance
+
+Example for `nc1`. Replace `nc1` and `<yourdomain>`, and choose your own shared key:
 
 ```sh
-docker run \
+docker run -d \
   -e HP_SHARED_KEY="some_very_secure_password" \
-  -e NC_INSTANCE_URL="https://nc1.local.mlh.ovh" \
-  -e HP_TRUSTED_PROXY_IPS="172.18.0.0/16,127.0.0.1" \
+  -e NC_INSTANCE_URL="https://nc1.<yourdomain>" \
+  -e HP_TRUSTED_PROXY_IPS="172.19.0.0/16,127.0.0.1" \
   -e HP_FRP_DISABLE_TLS="true" \
   -v /var/run/docker.sock:/var/run/docker.sock \
-  --name appapi-harp -h appapi-harp \
+  --name nc1-harp -h nc1-harp \
   --network apps \
   --restart unless-stopped \
-  -p 8780:8780 \
-  -p 8782:8782 \
-  -d ghcr.io/nextcloud/nextcloud-appapi-harp:release
+  ghcr.io/nextcloud/nextcloud-appapi-harp:release
 ```
 
-Add the following to your `nextcloud.conf` reverse proxy configuration file:
+- `NC_INSTANCE_URL`: the one instance this HaRP serves.
+- `HP_TRUSTED_PROXY_IPS`: the reverse proxy reaches HaRP from `172.19.0.1`, on the `apps` network.
+- **No `-p` options.** Nextcloud, the reverse proxy and the ExApp containers all reach HaRP by its name over the `apps` network, so no port is published on the host. That is also what lets several HaRPs run side by side: each listens on 8780 and 8782 inside its own container, the same way every `<instance>-push` listens on 7867. Publishing `-p 8780:8780` would only allow one HaRP per host.
 
-```conf
-    location /exapps/ {
-        proxy_pass $appapi;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-    }
-```
+It is ready when `docker ps` shows it as `healthy`.
 
-and update in the same file the variable declaration that depends on hostname. Below I added the `set $appapi http://appapi-harp:8780;` line.
+### Register it in Nextcloud
 
-```conf
-    if ($host = nc1.local.mlh.ovh) {
-        set $nextcloud http://nc1-nextcloud-1;
-        set $push http://nc1-push-1:7867;
-        set $appapi http://appapi-harp:8780;
-    }
-```
-
-And restart the reverse proxy:
+With `occ`:
 
 ```sh
-docker restart reverseproxy
+docker exec -u 33 nc1-nextcloud php occ app_api:daemon:register \
+  nc1_harp "HaRP (nc1)" docker-install http nc1-harp:8780 https://nc1.<yourdomain> \
+  --net apps --harp --harp_frp_address nc1-harp:8782 \
+  --harp_shared_key some_very_secure_password --set-default
 ```
 
-Then, go to `Nextcloud admin interface > AppAPI > Register daemon` and fill the fields as follow:
+Or in `Nextcloud admin interface > AppAPI > Register daemon`, choose the **HaRP Proxy (Docker)** template and set:
 
-![alt text](harp_daemon_config.png)
+- HaRP host: `nc1-harp:8780`
+- FRP server address: `nc1-harp:8782`
+- HaRP shared key: the same as `HP_SHARED_KEY`
+- Nextcloud URL: `https://nc1.<yourdomain>`
+- Docker network: `apps`
 
-Check the connection, save, click the three dots menu and hit `Test deploy`.
+Don't use the **HaRP Proxy (Host)** template or `localhost:8780` addresses. That template is for a Nextcloud installed directly on the host. Inside the Nextcloud and ExApp containers, `localhost` is the container itself, so HaRP can't be reached there. The old screenshot `harp_daemon_config.png` shows that template and is kept for reference only.
+
+### Test deploy
+
+In the AppAPI admin page, click the three dots next to the daemon and `Test deploy`. Or with `occ`:
+
+```sh
+docker exec -u 33 nc1-nextcloud php occ app_api:app:register test-deploy nc1_harp \
+  --test-deploy-mode --wait-finish \
+  --info-xml https://raw.githubusercontent.com/nextcloud/test-deploy/main/appinfo/info.xml
+```
+
+It should end with `ExApp test-deploy successfully registered.`, and `docker ps` should show a healthy `nc_app_test-deploy` container on the `apps` network. Remove it afterwards:
+
+```sh
+docker exec -u 33 nc1-nextcloud php occ app_api:app:unregister test-deploy --rm-data
+```
+
+### Remove HaRP from an instance
+
+```sh
+docker exec -u 33 nc1-nextcloud php occ app_api:daemon:unregister nc1_harp
+docker rm -f nc1-harp
+```
 
 ## Troubleshooting
 
 If test deploy fails, checking the logs of all components involved is useful:
 - check for 404 or 502 in `docker logs -f reverseproxy`
-- check for error messages in `docker logs -f appapi-harp` and `docker logs -f nc_app_test-deploy`
+- check for error messages in `docker logs -f nc1-harp` and `docker logs -f nc_app_test-deploy`
+- HaRP refuses direct requests to internal ExApp endpoints such as `/exapps/<app>/heartbeat` and logs `Refusing a request to an internal endpoint`: that is expected, and these requests count as failures for HaRP's brute-force protection, so don't test with them repeatedly
 - check for AppAPI related error messages in nextcloud docker logs and in `Nextcloud admin interface > Logging`
